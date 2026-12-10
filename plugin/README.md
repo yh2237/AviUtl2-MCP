@@ -9,7 +9,7 @@ AviUtl2公式Plugin SDKとGo製MCPサーバーをつなぐ`.aux2`プラグイン
 - Windows x64
 - MSVC（C++20）
 - CMake 3.24以上
-- AviUtl2 Plugin SDK 2026-10-10以降（レイヤー背景色APIが必要）
+- AviUtl2 Plugin SDK 2026-11-28以降
 
 ```powershell
 cmake -S plugin -B build/plugin `

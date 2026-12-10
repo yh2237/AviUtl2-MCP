@@ -289,6 +289,26 @@ void mock_enum_effect(void* param, void (*callback)(void*, LPCWSTR, int, int)) {
     callback(param, L"テキスト", EDIT_HANDLE::EFFECT_TYPE_FILTER,
              EDIT_HANDLE::EFFECT_FLAG_VIDEO);
 }
+
+int mock_effect_type_flag_reads = 0;
+bool mock_effect_type_flag(EFFECT_HANDLE, int* type, int* flag) {
+    ++mock_effect_type_flag_reads;
+    *type = EDIT_HANDLE::EFFECT_TYPE_INPUT;
+    *flag = EDIT_HANDLE::EFFECT_FLAG_VIDEO | EDIT_HANDLE::EFFECT_FLAG_FILTER;
+    return true;
+}
+
+int mock_name_enumerations = 0;
+void mock_enum_figure(void* param, void (*callback)(void*, LPCWSTR)) {
+    ++mock_name_enumerations;
+    callback(param, L"円");
+    callback(param, L"四角形");
+}
+void mock_enum_transition(void* param, void (*callback)(void*, LPCWSTR)) {
+    ++mock_name_enumerations;
+    callback(param, L"クロスフェード");
+}
+
 void mock_enum_modules(void* param, void (*callback)(void*, MODULE_INFO*)) {
     MODULE_INFO info{MODULE_INFO::TYPE_PLUGIN_COMMON, L"Mock", L"Test module"};
     callback(param, &info);
@@ -386,6 +406,7 @@ void configure_mock() {
     mock_section.get_grid_bpm_list = mock_get_bpm;
     mock_section.set_grid_bpm = mock_set_bpm;
     mock_section.set_grid_bpm_list = mock_set_bpm_list;
+    mock_section.get_effect_type_flag = mock_effect_type_flag;
 
     mock_handle.get_edit_info = mock_get_edit_info;
     mock_handle.get_edit_state = mock_edit_state;
@@ -395,6 +416,8 @@ void configure_mock() {
     mock_handle.enum_effect_name = mock_enum_effect;
     mock_handle.enum_effect_item = mock_enum_items;
     mock_handle.enum_module_info = mock_enum_modules;
+    mock_handle.enum_figure_name = mock_enum_figure;
+    mock_handle.enum_transition_name = mock_enum_transition;
     mock_handle.rendering_scene_video = mock_render;
     mock_handle.rendering_object_video = mock_render_object;
     mock_handle.wait_rendering_task = mock_wait_render;
@@ -517,11 +540,50 @@ int main() {
     assert(empty_layers.at("layers").at(1).at("color").get<std::string>() == "ff8800ff");
     assert(empty_layers.at("layers").at(1).at("first_frame").is_null());
 
+    mock_effect_type_flag_reads = 0;
     const json objects = dispatch(request("inspect_objects", {
         {"object_ids", json::array({object_id})}, {"include_effects", true},
     }));
     assert(objects.at("objects").size() == 1);
     assert(objects.at("objects").at(0).at("effects").size() == 1);
+
+    // 2.1.18未満の本体ではエフェクトの種別・フラグAPIに触れない
+    assert(!objects.at("objects").at(0).at("effects").at(0).contains("type"));
+    assert(mock_effect_type_flag_reads == 0);
+
+    // 2.1.20未満の本体では図形名・ワイプ名の列挙に触れず、明示的なエラーを返す
+    mock_name_enumerations = 0;
+    for (const char* method : {"list_figures", "list_transitions"}) {
+        bool old_names_rejected = false;
+        try {
+            (void)dispatch(request(method));
+        } catch (const BridgeError& error) {
+            old_names_rejected = error.code() == "UNSUPPORTED_VERSION" &&
+                                 std::string(error.what()).find("2.1.20") != std::string::npos;
+        }
+        assert(old_names_rejected);
+    }
+    assert(mock_name_enumerations == 0);
+
+    host_version = 2012100;  // AviUtl2 2.1.21
+    const json typed_objects = dispatch(request("inspect_objects", {
+        {"object_ids", json::array({object_id})}, {"include_effects", true},
+    }));
+    const json& typed_effect = typed_objects.at("objects").at(0).at("effects").at(0);
+    assert(typed_effect.at("type").get<int>() == EDIT_HANDLE::EFFECT_TYPE_INPUT);
+    assert(typed_effect.at("flags").get<int>() ==
+           (EDIT_HANDLE::EFFECT_FLAG_VIDEO | EDIT_HANDLE::EFFECT_FLAG_FILTER));
+    const json typed_values = dispatch(request("inspect_object_values", {{"object_id", object_id}}));
+    assert(typed_values.at("effects").at(0).at("type").get<int>() == EDIT_HANDLE::EFFECT_TYPE_INPUT);
+    assert(typed_values.at("effects").at(0).at("items").size() == 2);
+    const json figures = dispatch(request("list_figures"));
+    assert(figures.size() == 2 && figures.at(0).get<std::string>() == "円");
+    const json transitions = dispatch(request("list_transitions"));
+    assert(transitions.size() == 1 && transitions.at(0).get<std::string>() == "クロスフェード");
+    const json new_host = dispatch(request("diagnostics"));
+    assert(new_host.at("capabilities").at("effect_type_flags").at("supported").get<bool>());
+    assert(new_host.at("capabilities").at("figure_transition_names").at("supported").get<bool>());
+    host_version = kHighDpiRatioVersion;
 
     const json values = dispatch(request("inspect_object_values", {
         {"object_id", object_id}, {"frame", 5.0},
@@ -548,6 +610,9 @@ int main() {
     assert(diagnostics.at("capabilities").at("high_dpi_ratio").at("supported").get<bool>());
     assert(diagnostics.at("capabilities").at("layer_color").at("requires_aviutl2_version_text").get<std::string>() ==
            "2.1.13");
+    assert(!diagnostics.at("capabilities").at("effect_type_flags").at("supported").get<bool>());
+    assert(diagnostics.at("capabilities").at("figure_transition_names").at("requires_aviutl2_version_text")
+               .get<std::string>() == "2.1.20");
 
     const json added = dispatch(request("add_text", {
         {"text", "hello"}, {"layer", 1}, {"frame", 10}, {"length", 20},

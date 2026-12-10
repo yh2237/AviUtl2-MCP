@@ -55,6 +55,8 @@ constexpr int kMaxBatchOperations = 100;
 constexpr std::uint32_t kRequiredVersion = 2011000;       // 2.1.10: シーン・プロジェクト・出力API
 constexpr std::uint32_t kLayerColorVersion = 2011300;     // 2.1.13: get_layer_color / set_layer_color
 constexpr std::uint32_t kHighDpiRatioVersion = 2011400;   // 2.1.14: get_high_dpi_ratio
+constexpr std::uint32_t kEffectTypeFlagVersion = 2011800; // 2.1.18: get_effect_type_flag
+constexpr std::uint32_t kFigureTransitionNameVersion = 2012000;  // 2.1.20: enum_figure_name / enum_transition_name
 
 COMMON_PLUGIN_TABLE plugin_table{
     L"AviUtl2 MCP Bridge",
@@ -122,6 +124,16 @@ bool supports_layer_color() noexcept {
 // 2.1.14で追加された高DPI拡大比率APIが利用できるか。
 bool supports_high_dpi_ratio() noexcept {
     return host_version >= kHighDpiRatioVersion;
+}
+
+// 2.1.18で追加されたエフェクトの種別・フラグ取得APIが利用できるか。
+bool supports_effect_type_flag() noexcept {
+    return host_version >= kEffectTypeFlagVersion;
+}
+
+// 2.1.20で追加された図形名・ワイプ名の列挙APIが利用できるか。
+bool supports_figure_transition_names() noexcept {
+    return host_version >= kFigureTransitionNameVersion;
 }
 
 [[noreturn]] void throw_unsupported_version(const char* feature, std::uint32_t required) {
@@ -449,13 +461,20 @@ json context_json(EDIT_SECTION* edit = nullptr) {
 }
 
 json effect_json(EDIT_SECTION* edit, EFFECT_HANDLE effect, int index) {
-    return {
+    json output{
         {"index", index},
         {"native_id", std::to_string(edit->get_effect_id(effect))},
         {"name", wide_to_utf8(edit->get_effect_name(effect))},
         {"enabled", edit->get_effect_enable(effect)},
         {"locked", edit->get_effect_lock(effect)},
     };
+    int type = 0;
+    int flags = 0;
+    if (supports_effect_type_flag() && edit->get_effect_type_flag(effect, &type, &flags)) {
+        output["type"] = type;
+        output["flags"] = flags;
+    }
+    return output;
 }
 
 json object_json(EDIT_SECTION* edit, OBJECT_HANDLE object, bool include_alias,
@@ -782,13 +801,9 @@ void inspect_object_values(SectionCall* call, EDIT_SECTION* edit) {
         if (!enumeration.error.empty()) {
             throw BridgeError("HOST_ERROR", enumeration.error);
         }
-        values.push_back({
-            {"index", index}, {"name", wide_to_utf8(effect_name.c_str())},
-            {"native_id", std::to_string(edit->get_effect_id(effect))},
-            {"enabled", edit->get_effect_enable(effect)},
-            {"locked", edit->get_effect_lock(effect)},
-            {"items", std::move(enumeration.items)},
-        });
+        json value = effect_json(edit, effect, index);
+        value["items"] = std::move(enumeration.items);
+        values.push_back(std::move(value));
     }
     call->result = {
         {"context", context_json(edit)},
@@ -1508,6 +1523,37 @@ void collect_effect_item(void* parameter, LPCWSTR name, int type) noexcept {
     }
 }
 
+void collect_name(void* parameter, LPCWSTR name) noexcept {
+    auto* call = static_cast<EnumerationCall*>(parameter);
+    try {
+        call->values.push_back(wide_to_utf8(name));
+    } catch (const std::exception& error) {
+        call->error = error.what();
+    } catch (...) {
+        call->error = "unknown name enumeration error";
+    }
+}
+
+// 2.1.20以降の図形名・ワイプ名の一覧を返します。
+// 古い本体では関数ポインタの読み出し自体が不正なので、メンバポインタで受けてバージョン判定後に読みます。
+json list_names(const char* feature, void (*EDIT_HANDLE::*enumerate)(void*, void (*)(void*, LPCWSTR))) {
+    if (!supports_figure_transition_names()) {
+        throw_unsupported_version(feature, kFigureTransitionNameVersion);
+    }
+    EnumerationCall call;
+    (edit_handle->*enumerate)(&call, collect_name);
+    if (!call.error.empty()) {
+        throw BridgeError("HOST_ERROR", call.error);
+    }
+    return std::move(call.values);
+}
+
+json capability_json(bool supported, std::uint32_t required) {
+    return {{"supported", supported},
+            {"requires_aviutl2_version", required},
+            {"requires_aviutl2_version_text", version_text(required)}};
+}
+
 const char kBase64Alphabet[] =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
@@ -1684,12 +1730,11 @@ json dispatch(const json& request) {
                 {"host_version", host_version},
                 {"host_version_text", version_text(host_version)},
                 {"capabilities", {
-                     {"layer_color", {{"supported", supports_layer_color()},
-                                      {"requires_aviutl2_version", kLayerColorVersion},
-                                      {"requires_aviutl2_version_text", version_text(kLayerColorVersion)}}},
-                     {"high_dpi_ratio", {{"supported", supports_high_dpi_ratio()},
-                                         {"requires_aviutl2_version", kHighDpiRatioVersion},
-                                         {"requires_aviutl2_version_text", version_text(kHighDpiRatioVersion)}}},
+                     {"layer_color", capability_json(supports_layer_color(), kLayerColorVersion)},
+                     {"high_dpi_ratio", capability_json(supports_high_dpi_ratio(), kHighDpiRatioVersion)},
+                     {"effect_type_flags", capability_json(supports_effect_type_flag(), kEffectTypeFlagVersion)},
+                     {"figure_transition_names",
+                      capability_json(supports_figure_transition_names(), kFigureTransitionNameVersion)},
                  }},
                 {"modules", std::move(call.values)}};
     }
@@ -1712,6 +1757,12 @@ json dispatch(const json& request) {
             throw BridgeError("HOST_ERROR", call.error);
         }
         return {{"effect", effect_utf8}, {"items", std::move(call.values)}};
+    }
+    if (method == "list_figures") {
+        return list_names("figure names", &EDIT_HANDLE::enum_figure_name);
+    }
+    if (method == "list_transitions") {
+        return list_names("transition names", &EDIT_HANDLE::enum_transition_name);
     }
     if (method == "render_preview") {
         return render_preview(params);
