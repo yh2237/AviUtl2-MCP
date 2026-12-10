@@ -32,6 +32,10 @@ Go側で通信をキャンセルすると、待機中のI/Oを中断して接続
 
 objectとエフェクトの`native_id`はSDKの64bit IDを10進文字列で返します。編集にはブリッジ側の`id`（`object_id`）を使います。
 
+AviUtl2 2.1.18以降では、配置済みのエフェクトに`type`と`flags`を付けます。値は`list_effects`と同じで、`get_effect_type_flag`の結果です。それより前の本体ではキーを省略します。
+
+`list_figures`と`list_transitions`は図形名とワイプ名の文字列配列を返します。AviUtl2 2.1.20未満では`UNSUPPORTED_VERSION`です。
+
 ## レイヤーの背景色
 
 `inspect_timeline`と`find_layers`の`layers[].color`で`RRGGBBAA`を返します。既定色の場合はキーを省略します。
@@ -40,7 +44,7 @@ objectとエフェクトの`native_id`はSDKの64bit IDを10進文字列で返�
 
 ## 本体バージョン
 
-`diagnostics`は`host_version`（数値と`host_version_text`）と`capabilities`を返します。各capabilityは`supported`と`requires_aviutl2_version`を持ちます。
+`diagnostics`は`host_version`（数値と`host_version_text`）と`capabilities`を返します。capabilityは`layer_color`、`high_dpi_ratio`、`effect_type_flags`、`figure_transition_names`で、それぞれ`supported`と`requires_aviutl2_version`を持ちます。
 
 ```json
 {

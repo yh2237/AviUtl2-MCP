@@ -37,10 +37,15 @@
 
 ## エフェクトと設定値
 
-- `list_effects`: エフェクト一覧を返す。`effect`を指定するとその設定項目を返す
+- `list_effects`: エフェクト一覧を返す。`effect`を指定するとその設定項目を返す。`operation`の`figures`は図形名、`transitions`はワイプ名の一覧を返す（AviUtl2 2.1.20以降）
 - `edit_effect`: `operation`で切り替える。`add`は追加、`delete`は削除、`set_state`は有効・無効や並び順の変更
 - `apply_properties`: object間で設定値をコピーする。`template`でフェード・スライド・ズームのトラックを複製する
 - `set_track_values`: `inspect_object_values`で取得したraw値を適用する
+
+エフェクトの`type`と`flags`は`list_effects`の一覧に含まれる。AviUtl2 2.1.18以降では、`inspect_object`と`inspect_object_values`が返す配置済みのエフェクトにも付く。
+
+- `type`: 1=フィルタ効果、2=メディア入力、3=シーンチェンジ、4=オブジェクト制御、5=メディア出力
+- `flags`（ビット和）: 1=画像フィルタの適用、2=音声フィルタの適用、4=フィルタオブジェクト、8=カメラ効果の適用
 
 ## 配置と長さ
 
@@ -97,6 +102,8 @@
 | シーン・プロジェクト・出力 | 2.1.10 | プラグインが読み込まれない |
 | レイヤー背景色 | 2.1.13 | 色を省略し、設定は`UNSUPPORTED_VERSION` |
 | `context.high_dpi_ratio` | 2.1.14 | 省略 |
+| 配置済みエフェクトの`type` / `flags` | 2.1.18 | 省略 |
+| 図形名・ワイプ名の一覧 | 2.1.20 | `UNSUPPORTED_VERSION` |
 
 対応状況は`diagnose_connection`の`bridge.capabilities`で確認できます。AviUtl2を更新すれば有効になり、プラグインの再インストールは不要です。
 
