@@ -140,6 +140,7 @@ func (s *smoke) edits(dir, outputPlugin string) (returnErr error) {
 		return fmt.Errorf("native object/effect IDs missing: %+v", object)
 	}
 	fmt.Printf("NATIVE IDs object=%s effect=%s\n", object.Objects.Objects[0].NativeID, object.Objects.Objects[0].Effects[0].NativeID)
+	textEffect := object.Objects.Objects[0].Effects[0]
 	flags := s.args(map[string]any{"object_ids": []uint64{id}, "flags": map[string]any{"enable_camera": false, "clipping_object": true}, "dry_run": true})
 	if err := s.call("set_object_flags", flags, nil); err != nil {
 		return err
@@ -196,6 +197,34 @@ func (s *smoke) edits(dir, outputPlugin string) (returnErr error) {
 	} else {
 		fmt.Printf("SKIP layer colors: AviUtl2 %s (needs %s or newer)\n",
 			diagnostics.Bridge.HostVersionText, diagnostics.Bridge.Capabilities.LayerColor.RequiresVersionText)
+	}
+	if diagnostics.Bridge.Capabilities.EffectTypeFlags.Supported {
+		if textEffect.Type == nil || textEffect.Flags == nil {
+			return fmt.Errorf("effect type/flags missing on a supported host: %+v", textEffect)
+		}
+		fmt.Printf("PASS effect type/flags %s type=%d flags=%d\n", textEffect.Name, *textEffect.Type, *textEffect.Flags)
+	} else {
+		fmt.Printf("SKIP effect type/flags: AviUtl2 %s (needs %s or newer)\n",
+			diagnostics.Bridge.HostVersionText, diagnostics.Bridge.Capabilities.EffectTypeFlags.RequiresVersionText)
+	}
+	if diagnostics.Bridge.Capabilities.FigureTransitionNames.Supported {
+		var names struct {
+			Figures     []string `json:"figures"`
+			Transitions []string `json:"transitions"`
+		}
+		if err := s.call("list_effects", map[string]any{"operation": "figures"}, &names); err != nil {
+			return err
+		}
+		if err := s.call("list_effects", map[string]any{"operation": "transitions"}, &names); err != nil {
+			return err
+		}
+		if len(names.Figures) == 0 || len(names.Transitions) == 0 {
+			return fmt.Errorf("figure/transition names are empty: %+v", names)
+		}
+		fmt.Printf("PASS figure/transition names figures=%d transitions=%d\n", len(names.Figures), len(names.Transitions))
+	} else {
+		fmt.Printf("SKIP figure/transition names: AviUtl2 %s (needs %s or newer)\n",
+			diagnostics.Bridge.HostVersionText, diagnostics.Bridge.Capabilities.FigureTransitionNames.RequiresVersionText)
 	}
 	if err := s.call("render_preview", map[string]any{"frame": 0, "max_width": 320, "max_height": 180}, nil); err != nil {
 		return err
