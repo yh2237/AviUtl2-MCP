@@ -104,13 +104,17 @@ type objectValuesOutput struct {
 }
 
 type listEffectsInput struct {
+	Operation string `json:"operation,omitempty" jsonschema:"effects (default), figures, or transitions; figures and transitions need AviUtl2 2.1.20+"`
 	Effect    string `json:"effect,omitempty" jsonschema:"exact effect name; omit to list every effect"`
 	ItemsOnly bool   `json:"items_only,omitempty"`
 }
 
 type effectsOutput struct {
-	Effects []protocol.EffectDefinition `json:"effects,omitempty"`
-	Effect  *protocol.EffectItemsResult `json:"effect,omitempty"`
+	Operation   string                      `json:"operation"`
+	Effects     []protocol.EffectDefinition `json:"effects,omitempty"`
+	Effect      *protocol.EffectItemsResult `json:"effect,omitempty"`
+	Figures     []string                    `json:"figures,omitempty"`
+	Transitions []string                    `json:"transitions,omitempty"`
 }
 
 type effectItemsInput struct {
@@ -332,20 +336,36 @@ func New(client *bridge.Client, version string) *mcp.Server {
 			return nil, selectionOutput{Selection: result}, err
 		})
 
-	addTool(server, &mcp.Tool{Name: "list_effects", Description: "List registered effects, or the configurable items of one effect when effect is given."},
+	addTool(server, &mcp.Tool{Name: "list_effects", Description: "List registered effects, or the configurable items of one effect when effect is given. operation=figures or transitions lists valid figure or transition (wipe) names."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input listEffectsInput) (*mcp.CallToolResult, effectsOutput, error) {
-			if input.Effect == "" {
-				if input.ItemsOnly {
-					return nil, effectsOutput{}, errors.New("effect is required when items_only is set")
+			out := effectsOutput{Operation: input.Operation}
+			if out.Operation == "" {
+				out.Operation = "effects"
+			}
+			if out.Operation != "effects" && (input.Effect != "" || input.ItemsOnly) {
+				return nil, out, errors.New("effect and items_only apply only to operation effects")
+			}
+			var err error
+			switch out.Operation {
+			case "effects":
+				switch {
+				case input.Effect != "":
+					var result protocol.EffectItemsResult
+					result, err = client.ListEffectItems(ctx, input.Effect)
+					out.Effect = &result
+				case input.ItemsOnly:
+					err = errors.New("effect is required when items_only is set")
+				default:
+					out.Effects, err = client.ListEffects(ctx)
 				}
-				result, err := client.ListEffects(ctx)
-				return nil, effectsOutput{Effects: result}, err
+			case "figures":
+				out.Figures, err = client.ListFigures(ctx)
+			case "transitions":
+				out.Transitions, err = client.ListTransitions(ctx)
+			default:
+				return nil, out, errors.New("operation must be effects, figures, or transitions")
 			}
-			result, err := client.ListEffectItems(ctx, input.Effect)
-			if err != nil {
-				return nil, effectsOutput{}, err
-			}
-			return nil, effectsOutput{Effect: &result}, nil
+			return nil, out, err
 		})
 
 	addTool(server, &mcp.Tool{Name: "preflight_media", Description: "Check whether AviUtl2 supports a media file and return its metadata without adding it."},

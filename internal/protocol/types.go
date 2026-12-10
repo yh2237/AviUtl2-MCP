@@ -81,12 +81,15 @@ type Layer struct {
 	Color   *string `json:"color,omitempty"`
 }
 
+// TypeとFlagsはAviUtl2 2.1.18以降でのみ返る。値の意味はEffectDefinitionと同じ。
 type Effect struct {
 	NativeID string `json:"native_id,omitempty"`
 	Index    int    `json:"index"`
 	Name     string `json:"name"`
 	Enabled  bool   `json:"enabled"`
 	Locked   bool   `json:"locked"`
+	Type     *int   `json:"type,omitempty"`
+	Flags    *int   `json:"flags,omitempty"`
 }
 
 type Object struct {
@@ -224,6 +227,8 @@ type ObjectEffectValues struct {
 	Name     string            `json:"name"`
 	Enabled  bool              `json:"enabled"`
 	Locked   bool              `json:"locked"`
+	Type     *int              `json:"type,omitempty"`
+	Flags    *int              `json:"flags,omitempty"`
 	Items    []ObjectItemValue `json:"items"`
 }
 
@@ -302,8 +307,10 @@ type Capability struct {
 }
 
 type Capabilities struct {
-	LayerColor   Capability `json:"layer_color"`
-	HighDPIRatio Capability `json:"high_dpi_ratio"`
+	LayerColor            Capability `json:"layer_color"`
+	HighDPIRatio          Capability `json:"high_dpi_ratio"`
+	EffectTypeFlags       Capability `json:"effect_type_flags"`
+	FigureTransitionNames Capability `json:"figure_transition_names"`
 }
 
 type DiagnosticsResult struct {

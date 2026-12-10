@@ -72,16 +72,27 @@ func limitations(bridgeInfo protocol.DiagnosticsResult) []string {
 		"The SDK does not expose a typed track setter; reuse raw values read from AviUtl2.",
 		"A cancelled or timed-out call does not stop work already sent to AviUtl2.",
 	}
-	if !bridgeInfo.Capabilities.LayerColor.Supported {
-		host := bridgeInfo.HostVersionText
-		if host == "" {
-			host = "the running AviUtl2"
+	host := bridgeInfo.HostVersionText
+	if host == "" {
+		host = "the running AviUtl2"
+	}
+	capabilities := bridgeInfo.Capabilities
+	for _, feature := range []struct {
+		name       string
+		capability protocol.Capability
+	}{
+		{"Layer colors", capabilities.LayerColor},
+		{"Effect types and flags on placed effects", capabilities.EffectTypeFlags},
+		{"Figure and transition name lists", capabilities.FigureTransitionNames},
+	} {
+		switch {
+		case feature.capability.Supported:
+		case feature.capability.RequiresVersionText == "":
+			// ブリッジがこのcapabilityを知らない。本体ではなくプラグインが古い。
+			values = append(values, fmt.Sprintf("%s need a newer AviUtl2 MCP bridge; reinstall the package.", feature.name))
+		default:
+			values = append(values, fmt.Sprintf("%s need AviUtl2 %s or newer; %s is running.", feature.name, feature.capability.RequiresVersionText, host))
 		}
-		required := bridgeInfo.Capabilities.LayerColor.RequiresVersionText
-		if required == "" {
-			required = "2.1.13"
-		}
-		values = append(values, fmt.Sprintf("Layer colors need AviUtl2 %s or newer; %s is running.", required, host))
 	}
 	return values
 }

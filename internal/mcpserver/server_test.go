@@ -242,9 +242,35 @@ func TestLimitationsReportsOutdatedHost(t *testing.T) {
 		t.Fatalf("limitations did not report the outdated host: %v", values)
 	}
 	supported := limitations(protocol.DiagnosticsResult{
-		Capabilities: protocol.Capabilities{LayerColor: protocol.Capability{Supported: true}},
+		Capabilities: protocol.Capabilities{
+			LayerColor:            protocol.Capability{Supported: true},
+			EffectTypeFlags:       protocol.Capability{Supported: true},
+			FigureTransitionNames: protocol.Capability{Supported: true},
+		},
 	})
 	if len(supported) != 4 {
 		t.Fatalf("supported host should not report extra limitations: %v", supported)
+	}
+}
+
+func TestLimitationsSeparatesOldHostFromOldBridge(t *testing.T) {
+	values := limitations(protocol.DiagnosticsResult{
+		HostVersionText: "2.1.19",
+		Capabilities: protocol.Capabilities{
+			LayerColor:            protocol.Capability{Supported: true, RequiresVersionText: "2.1.13"},
+			EffectTypeFlags:       protocol.Capability{Supported: true, RequiresVersionText: "2.1.18"},
+			FigureTransitionNames: protocol.Capability{Supported: false, RequiresVersionText: "2.1.20"},
+		},
+	})
+	if len(values) != 5 || !strings.Contains(values[4], "2.1.20") || !strings.Contains(values[4], "2.1.19") {
+		t.Fatalf("old host was not reported once with both versions: %v", values)
+	}
+	// 能力を報告しない古いブリッジでは、本体の更新ではなく再インストールを促す。
+	values = limitations(protocol.DiagnosticsResult{
+		HostVersionText: "2.1.21",
+		Capabilities:    protocol.Capabilities{LayerColor: protocol.Capability{Supported: true, RequiresVersionText: "2.1.13"}},
+	})
+	if len(values) != 6 || !strings.Contains(values[4], "reinstall") || strings.Contains(values[4], "2.1.21 is running") {
+		t.Fatalf("old bridge was reported as an old host: %v", values)
 	}
 }

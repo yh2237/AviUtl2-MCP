@@ -7,6 +7,7 @@ import (
 	"net"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -265,6 +266,66 @@ func TestSetLayerColorsPlansOneOperationPerLayer(t *testing.T) {
 	}
 	if plan.Operations[2].Layer == nil || *plan.Operations[2].Layer != 4 {
 		t.Fatalf("layer range was not applied: %+v", plan.Operations[2])
+	}
+}
+
+func TestListEffectsOperations(t *testing.T) {
+	var oldHost atomic.Bool
+	address := startFakeBridge(t, func(method string, _ json.RawMessage) (any, error) {
+		switch method {
+		case "list_effects":
+			return []protocol.EffectDefinition{{Name: "ぼかし", Type: 1, Flags: 1}}, nil
+		case "list_figures":
+			if oldHost.Load() {
+				return nil, bridgeError{code: "UNSUPPORTED_VERSION", message: "figure names requires AviUtl2 2.1.20 or newer, but AviUtl2 reports 2.1.19"}
+			}
+			return []string{"円", "四角形"}, nil
+		case "list_transitions":
+			return []string{"クロスフェード"}, nil
+		}
+		return nil, errors.New("unexpected bridge method " + method)
+	})
+	session := connectTestSession(t, address)
+	call := func(arguments map[string]any) (effectsOutput, *mcp.CallToolResult) {
+		t.Helper()
+		result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "list_effects", Arguments: arguments})
+		if err != nil {
+			t.Fatalf("list_effects %v: %v", arguments, err)
+		}
+		var output effectsOutput
+		if !result.IsError {
+			encoded, err := json.Marshal(result.StructuredContent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(encoded, &output); err != nil {
+				t.Fatalf("decode list_effects: %v", err)
+			}
+		}
+		return output, result
+	}
+
+	if output, _ := call(map[string]any{}); output.Operation != "effects" || len(output.Effects) != 1 {
+		t.Fatalf("default operation should list effects: %+v", output)
+	}
+	if output, _ := call(map[string]any{"operation": "figures"}); output.Operation != "figures" || len(output.Figures) != 2 || output.Figures[0] != "円" {
+		t.Fatalf("figures were not returned: %+v", output)
+	}
+	if output, _ := call(map[string]any{"operation": "transitions"}); len(output.Transitions) != 1 || output.Effects != nil {
+		t.Fatalf("transitions were not returned alone: %+v", output)
+	}
+	for _, invalid := range []map[string]any{
+		{"operation": "figures", "effect": "図形"},
+		{"operation": "wipes"},
+	} {
+		if _, result := call(invalid); !result.IsError {
+			t.Fatalf("list_effects accepted %v", invalid)
+		}
+	}
+	oldHost.Store(true)
+	_, result := call(map[string]any{"operation": "figures"})
+	if encoded, _ := json.Marshal(result.Content); !result.IsError || !strings.Contains(string(encoded), "2.1.20") {
+		t.Fatalf("old host error was not surfaced: %s", encoded)
 	}
 }
 

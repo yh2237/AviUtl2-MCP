@@ -112,6 +112,14 @@ func (c *Client) ListEffectItems(ctx context.Context, effect string) (protocol.E
 	return call[protocol.EffectItemsResult](c, ctx, "list_effect_items", protocol.ListEffectItemsParams{Effect: effect}, nil)
 }
 
+func (c *Client) ListFigures(ctx context.Context) ([]string, error) {
+	return call[[]string](c, ctx, "list_figures", struct{}{}, nil)
+}
+
+func (c *Client) ListTransitions(ctx context.Context) ([]string, error) {
+	return call[[]string](c, ctx, "list_transitions", struct{}{}, nil)
+}
+
 func (c *Client) GetSelection(ctx context.Context) (protocol.SelectionResult, error) {
 	return call[protocol.SelectionResult](c, ctx, "get_selection", struct{}{}, nil)
 }
