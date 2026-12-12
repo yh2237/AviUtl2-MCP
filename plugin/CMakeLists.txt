@@ -23,6 +23,11 @@ if(NOT sdk_figure_name_api)
   message(FATAL_ERROR "Use the official AviUtl2 SDK dated 2026-11-28 or newer (figure/transition name APIs are required)")
 endif()
 
+file(STRINGS "${AVIUTL2_SDK_DIR}/filter2.h" sdk_pixel_constructor REGEX "constexpr PIXEL_RGBA[(]" LIMIT_COUNT 1)
+if(NOT sdk_pixel_constructor)
+  message(FATAL_ERROR "Use the official AviUtl2 SDK dated 2026-12-12 or newer (get_layer_color changed its calling convention)")
+endif()
+
 include(FetchContent)
 FetchContent_Declare(
   nlohmann_json

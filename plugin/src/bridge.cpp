@@ -57,6 +57,7 @@ constexpr std::uint32_t kLayerColorVersion = 2011300;     // 2.1.13: get_layer_c
 constexpr std::uint32_t kHighDpiRatioVersion = 2011400;   // 2.1.14: get_high_dpi_ratio
 constexpr std::uint32_t kEffectTypeFlagVersion = 2011800; // 2.1.18: get_effect_type_flag
 constexpr std::uint32_t kFigureTransitionNameVersion = 2012000;  // 2.1.20: enum_figure_name / enum_transition_name
+constexpr std::uint32_t kLayerColorByPointerVersion = 2012200;   // 2.1.22: get_layer_colorの戻り値の受け渡しが変化
 
 COMMON_PLUGIN_TABLE plugin_table{
     L"AviUtl2 MCP Bridge",
@@ -236,12 +237,24 @@ std::string pixel_rgba_hex(const PIXEL_RGBA& color) {
     return rgba_hex(color.r, color.g, color.b, color.a);
 }
 
+// 2.1.22(SDK 2026/12/12)でPIXEL_RGBAにコンストラクタが付き、x64ではget_layer_colorの戻り値が
+// レジスタではなく呼び出し側の領域へ返るようになりました。本体に合わせて呼び分けます。
+PIXEL_RGBA read_layer_color(EDIT_SECTION* edit, int layer) {
+    if (host_version >= kLayerColorByPointerVersion) {
+        return edit->get_layer_color(layer);
+    }
+    struct RegisterColor { unsigned char r, g, b, a; };
+    const auto get_color = reinterpret_cast<RegisterColor (*)(int)>(edit->get_layer_color);
+    const RegisterColor color = get_color(layer);
+    return PIXEL_RGBA{color.r, color.g, color.b, color.a};
+}
+
 // レイヤーの背景色を"RRGGBBAA"または既定色ならnullで返します。
 json layer_color_json(EDIT_SECTION* edit, int layer) {
     if (!supports_layer_color() || edit == nullptr) {
         return nullptr;
     }
-    const PIXEL_RGBA color = edit->get_layer_color(layer);
+    const PIXEL_RGBA color = read_layer_color(edit, layer);
     if (color.a == 0) {
         return nullptr;  // 既定色(透明指定)
     }

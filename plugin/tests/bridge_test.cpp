@@ -233,6 +233,12 @@ PIXEL_RGBA mock_get_layer_color(int layer) {
     ++mock_layer_color_reads;
     return layer >= 0 && layer < 128 ? mock_layer_colors[layer] : PIXEL_RGBA{0, 0, 0, 0};
 }
+// 2.1.21a以前の本体は、色をレジスタで返す。
+struct RegisterColor { unsigned char r, g, b, a; };
+RegisterColor mock_get_layer_color_register(int layer) {
+    const PIXEL_RGBA color = mock_get_layer_color(layer);
+    return {color.r, color.g, color.b, color.a};
+}
 void mock_set_layer_color(int layer, PIXEL_RGBA color) {
     assert(mock_section_locked);
     ++mock_layer_color_writes;
@@ -334,12 +340,20 @@ bool mock_render_object(OBJECT_HANDLE, int frame, bool, void* param,
 
 void mock_wait_render() {}
 
+// 本体の版を切り替え、get_layer_colorもその版の呼び出し規約にする。
+void use_host_version(std::uint32_t version) {
+    host_version = version;
+    mock_section.get_layer_color = version >= kLayerColorByPointerVersion
+        ? mock_get_layer_color
+        : reinterpret_cast<decltype(mock_section.get_layer_color)>(mock_get_layer_color_register);
+}
+
 void configure_mock() {
     mock_objects.clear();
     invalidate_objects();
     generation.store(10);
     session_id = "test-session";
-    host_version = kHighDpiRatioVersion;  // AviUtl2 2.1.14以降を模擬する
+    use_host_version(kHighDpiRatioVersion);  // AviUtl2 2.1.14以降を模擬する
     project_loaded.store(true);
     for (auto& color : mock_layer_colors) color = PIXEL_RGBA{0, 0, 0, 0};
     mock_create_object(L"テキスト", 0, 0, 30);
@@ -389,7 +403,6 @@ void configure_mock() {
     mock_section.set_layer_name = mock_set_layer_name;
     mock_section.set_layer_enable = mock_set_layer_enable;
     mock_section.set_layer_lock = mock_set_layer_lock;
-    mock_section.get_layer_color = mock_get_layer_color;
     mock_section.set_layer_color = mock_set_layer_color;
     mock_section.set_scene_name = mock_set_scene_name;
     mock_section.set_scene_size = mock_set_scene_size;
@@ -494,8 +507,16 @@ int main() {
     }
     assert(invalid_color_rejected);
 
+    // 2.1.22以降はget_layer_colorの戻り値の受け渡しが変わる
+    use_host_version(2012200);  // AviUtl2 2.1.22
+    const json by_pointer = dispatch(request("inspect_timeline", {
+        {"layer_start", 1}, {"layer_end", 2}, {"frame_start", 0}, {"frame_end", 0}, {"max_objects", 1},
+    }));
+    assert(by_pointer.at("layers").at(0).at("color").get<std::string>() == "ff8800ff");
+    assert(by_pointer.at("layers").at(1).at("color").get<std::string>() == "11223344");
+
     // 2.1.13未満の本体ではレイヤー背景色APIに触れず、明示的なエラーを返す
-    host_version = 2011200;  // AviUtl2 2.1.12
+    use_host_version(2011200);  // AviUtl2 2.1.12
     mock_layer_color_reads = 0;
     mock_layer_color_writes = 0;
     mock_high_dpi_reads = 0;
@@ -517,7 +538,7 @@ int main() {
     }
     assert(old_host_rejected);
     assert(mock_layer_color_writes == 0);
-    host_version = kHighDpiRatioVersion;
+    use_host_version(kHighDpiRatioVersion);
     const json current_context = dispatch(request("get_context"));
     assert(current_context.at("high_dpi_ratio").get<float>() == 1.5F);
 
@@ -565,7 +586,7 @@ int main() {
     }
     assert(mock_name_enumerations == 0);
 
-    host_version = 2012100;  // AviUtl2 2.1.21
+    use_host_version(2012100);  // AviUtl2 2.1.21
     const json typed_objects = dispatch(request("inspect_objects", {
         {"object_ids", json::array({object_id})}, {"include_effects", true},
     }));
@@ -583,7 +604,7 @@ int main() {
     const json new_host = dispatch(request("diagnostics"));
     assert(new_host.at("capabilities").at("effect_type_flags").at("supported").get<bool>());
     assert(new_host.at("capabilities").at("figure_transition_names").at("supported").get<bool>());
-    host_version = kHighDpiRatioVersion;
+    use_host_version(kHighDpiRatioVersion);
 
     const json values = dispatch(request("inspect_object_values", {
         {"object_id", object_id}, {"frame", 5.0},
